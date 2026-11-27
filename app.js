@@ -60,6 +60,27 @@ const sampleInputs = {
   current: ["#currentPhotoInput", "#currentVideoInput", "#currentLibraryInput"],
 };
 
+const autoBackup = globalThis.AutoBackup?.create({id: "sourdough-bulk-fermentation", name: "Sourdough",
+read: snapshotState,
+  validate(data) {
+    if (!data || !data.samples || !["start", "current", "readiness"].includes(data.activeStep) || !Number.isFinite(Number(data.targetRise)) || !Number.isFinite(Number(data.manualRise)) || typeof data.useAutoRise !== "boolean" || typeof data.checked !== "boolean" || !data.cues) throw Error("Invalid fermentation backup.");
+    const samples = Object.fromEntries(["start", "current"].map(key => {
+      const sample = data.samples[key];
+      if (sample === null) return [key, null];
+      if (!sample || !["photo", "video"].includes(sample.type) || typeof sample.name !== "string" || typeof sample.capturedAt !== "string" || typeof sample.previewDataUrl !== "string" || !/^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(sample.previewDataUrl) || !sample.metrics || typeof sample.metrics !== "object") throw Error("Invalid fermentation sample.");
+      return [key, stripRuntimeFields(sample)];
+    }));
+    const cues = Object.fromEntries(Object.keys(state.cues).map(key => [key, data.cues[key] === true]));
+    return {samples, targetRise: data.targetRise, manualRise: data.manualRise, useAutoRise: data.useAutoRise, cues, checked: data.checked, activeStep: data.activeStep};
+  },
+  apply(data) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    revokeObjectUrl(state.samples.start); revokeObjectUrl(state.samples.current);
+    Object.assign(state,data); render(); return true;
+  }
+});
+{ const button = document.getElementById("autoBackupButton");
+if (button && autoBackup) { button.hidden = false; button.addEventListener("click", () => autoBackup.open()); } }
 loadState();
 bindEvents();
 render();
@@ -379,20 +400,25 @@ function showCaptureError(sampleKind) {
   `;
 }
 
-function persistAndRender() {
-  persistState();
+function persistAndRender(captureBackup = true) {
+  persistState(captureBackup);
   render();
 }
 
-function persistState() {
-  const savedState = {
+function snapshotState() {
+  return {
     ...state,
     samples: {
       start: stripRuntimeFields(state.samples.start),
       current: stripRuntimeFields(state.samples.current),
     },
   };
+}
+
+function persistState(captureBackup = true) {
+  const savedState = snapshotState();
   localStorage.setItem(STORAGE_KEY, JSON.stringify(savedState));
+  if (captureBackup) autoBackup?.capture(savedState);
 }
 
 function loadState() {
@@ -431,7 +457,7 @@ function stripRuntimeFields(sample) {
 
 function setStep(stepName) {
   state.activeStep = stepName;
-  persistAndRender();
+  persistAndRender(false);
 }
 
 function resetSession() {
@@ -442,6 +468,7 @@ function resetSession() {
   state.checked = false;
   state.activeStep = "start";
   localStorage.removeItem(STORAGE_KEY);
+  autoBackup?.capture();
   render();
 }
 

@@ -1,9 +1,10 @@
-const CACHE_VERSION = "0.1.7";
+const CACHE_VERSION = "0.1.8";
 const CACHE_NAME = `sourdough-${CACHE_VERSION}`;
 
 const APP_SHELL = [
   "./",
   "./index.html",
+  "./auto-backup.js",
   "./styles.css",
   "./app.js",
   "./analysis.js",
